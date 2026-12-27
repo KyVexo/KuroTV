@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.KuroTV" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/tv_bg</item>
+        <item name="android:colorBackground">@color/tv_bg</item>
+        <item name="android:colorPrimary">@color/tv_accent</item>
+        <item name="android:colorAccent">@color/tv_highlight</item>
+        <item name="android:textColorPrimary">@color/tv_text</item>
+        <item name="android:textColorSecondary">@color/tv_muted</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+
+    <style name="Theme.KuroTV.Player" parent="Theme.KuroTV">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:keepScreenOn">true</item>
+    </style>
+</resources>

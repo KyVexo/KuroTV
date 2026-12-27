@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Palette synced with kino-plugin-animeav1 (kino-plugin.json) -->
+    <color name="tv_bg">#0B0B12</color>
+    <color name="tv_rail_bg">#0E0E18</color>
+    <color name="tv_surface">#171726</color>
+    <color name="tv_surface_2">#1F1F33</color>
+    <color name="tv_border">#24C9BBFF</color>
+    <color name="tv_accent">#7355E6</color>
+    <color name="tv_accent_bright">#8E6BFF</color>
+    <color name="tv_accent_soft">#387355E6</color>
+    <color name="tv_accent_focus">#577355E6</color>
+    <color name="tv_highlight">#C9BBFF</color>
+    <color name="tv_text">#F4F3FA</color>
+    <color name="tv_text_secondary">#C7C4DC</color>
+    <color name="tv_muted">#9E9BB5</color>
+    <color name="tv_ok">#34D399</color>
+    <color name="tv_warn">#FBBF24</color>
+    <color name="tv_error">#F87171</color>
+    <color name="tv_scrim_dark">#CC0B0B12</color>
+    <color name="tv_badge_bg">#D90B0B12</color>
+    <color name="white">#FFFFFF</color>
+    <color name="transparent">#00000000</color>
+</resources>

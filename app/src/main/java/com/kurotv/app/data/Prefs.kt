@@ -1,0 +1,140 @@
+package com.kurotv.app.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+class Prefs(context: Context) {
+
+    private val sp = context.getSharedPreferences("kurotv_prefs", Context.MODE_PRIVATE)
+
+    var idioma: String
+        get() = sp.getString(KEY_IDIOMA, "dub-sub") ?: "dub-sub"
+        set(value) = sp.edit().putString(KEY_IDIOMA, value).apply()
+
+    var servidor: String
+        get() = sp.getString(KEY_SERVIDOR, "voe") ?: "voe"
+        set(value) = sp.edit().putString(KEY_SERVIDOR, value).apply()
+
+    var lowRamMode: Boolean
+        get() = sp.getBoolean(KEY_LOW_RAM, false)
+        set(value) = sp.edit().putBoolean(KEY_LOW_RAM, value).apply()
+
+    var cacheMb: Int
+        get() = sp.getInt(KEY_CACHE_MB, 25)
+        set(value) = sp.edit().putInt(KEY_CACHE_MB, value).apply()
+
+    fun idiomaLabel(): String = when (idioma) {
+        "dub" -> "Solo latino"
+        "sub" -> "Solo subtitulado"
+        else -> "Latino, o subtitulado si no hay"
+    }
+
+    fun idiomaShort(): String = when (idioma) {
+        "dub" -> "LAT"
+        "sub" -> "SUB"
+        else -> "LAT/SUB"
+    }
+
+    fun serverDisplayName(): String = when (servidor) {
+        "yourupload" -> "YourUpload (MP4 · H.264 TV)"
+        "upnshare" -> "UPNShare (1080p · TV)"
+        "mp4upload" -> "MP4Upload (AV1 · TVs nuevas)"
+        "streamtape" -> "StreamTape (MP4)"
+        else -> "Voe (720p · H.264 TV)"
+    }
+
+    fun serverShortName(): String = when (servidor) {
+        "upnshare" -> "UPNShare"
+        "mp4upload" -> "MP4Upload"
+        "yourupload" -> "YourUpload"
+        "streamtape" -> "StreamTape"
+        else -> "Voe"
+    }
+
+    fun cycleIdioma(): String {
+        val order = listOf("dub-sub", "dub", "sub")
+        val next = order[(order.indexOf(idioma) + 1) % order.size]
+        idioma = next
+        return next
+    }
+
+    fun cycleServidor(): String {
+        val order = listOf("voe", "yourupload", "upnshare", "streamtape", "mp4upload")
+        val next = order[(order.indexOf(servidor) + 1) % order.size]
+        servidor = next
+        return next
+    }
+
+    fun cycleCacheMb(): Int {
+        val opts = listOf(15, 25, 50)
+        val next = opts[(opts.indexOf(cacheMb) + 1) % opts.size]
+        cacheMb = next
+        return next
+    }
+
+    fun getContinueWatching(): List<WatchProgress> {
+        val raw = sp.getString(KEY_CONTINUE, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<WatchProgress>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(
+                    WatchProgress(
+                        id = o.getString("id"),
+                        slug = o.getString("slug"),
+                        title = o.getString("title"),
+                        isMovie = o.optBoolean("isMovie", false),
+                        poster = o.optString("poster", ""),
+                        backdrop = o.optString("backdrop").takeIf { it.isNotEmpty() },
+                        episodeNumber = o.optInt("episodeNumber", 1),
+                        positionMs = o.optLong("positionMs", 0L),
+                        durationMs = o.optLong("durationMs", 0L),
+                        updatedAt = o.optLong("updatedAt", 0L)
+                    )
+                )
+            }
+            list.sortedByDescending { it.updatedAt }.take(15)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveWatchProgress(entry: WatchProgress) {
+        val current = getContinueWatching().filterNot { it.slug == entry.slug }.toMutableList()
+        current.add(0, entry)
+        val arr = JSONArray()
+        current.take(15).forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("slug", p.slug)
+                    put("title", p.title)
+                    put("isMovie", p.isMovie)
+                    put("poster", p.poster)
+                    put("backdrop", p.backdrop ?: "")
+                    put("episodeNumber", p.episodeNumber)
+                    put("positionMs", p.positionMs)
+                    put("durationMs", p.durationMs)
+                    put("updatedAt", p.updatedAt)
+                }
+            )
+        }
+        sp.edit().putString(KEY_CONTINUE, arr.toString()).apply()
+    }
+
+    fun getProgressFor(slug: String, episodeNumber: Int): Long {
+        return getContinueWatching()
+            .firstOrNull { it.slug == slug && it.episodeNumber == episodeNumber }
+            ?.positionMs ?: 0L
+    }
+
+    companion object {
+        private const val KEY_IDIOMA = "idioma"
+        private const val KEY_SERVIDOR = "servidor"
+        private const val KEY_LOW_RAM = "low_ram"
+        private const val KEY_CACHE_MB = "cache_mb"
+        private const val KEY_CONTINUE = "continue_watching"
+    }
+}

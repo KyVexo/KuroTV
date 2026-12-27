@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KuroTV</string>
+    <string name="source_label">AnimeAV1</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_search">Buscar</string>
+    <string name="nav_movies">Películas</string>
+    <string name="nav_series">Series</string>
+    <string name="nav_genres">Géneros</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="play">Reproducir</string>
+    <string name="episodes">Episodios</string>
+    <string name="back">Atrás</string>
+    <string name="loading">Cargando…</string>
+    <string name="retry">Reintentar</string>
+    <string name="continue_watching">Continuar viendo</string>
+    <string name="saved_local">Guardado local</string>
+    <string name="no_results">Sin resultados</string>
+    <string name="search_hint">Escribe con el D-pad…</string>
+    <string name="clear">Limpiar</string>
+    <string name="resolving_video">Buscando servidor disponible…</string>
+</resources>

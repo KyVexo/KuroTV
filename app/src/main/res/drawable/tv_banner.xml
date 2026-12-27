@@ -1,0 +1,17 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#171726"
+                android:endColor="#0B0B12" />
+            <corners android:radius="8dp" />
+        </shape>
+    </item>
+    <item
+        android:width="64dp"
+        android:height="64dp"
+        android:gravity="center_vertical|start"
+        android:left="48dp"
+        android:drawable="@drawable/ic_kuro_logo" />
+</layer-list>
