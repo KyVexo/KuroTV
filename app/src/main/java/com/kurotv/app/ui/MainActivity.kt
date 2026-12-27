@@ -82,6 +82,10 @@ class MainActivity : AppCompatActivity() {
     private var currentEpisodesAdapter: EpisodeAdapter? = null
     private var detailRefreshCallback: (() -> Unit)? = null
     private var activeLoadJob: Job? = null
+    private lateinit var exitConfirmOverlay: FrameLayout
+    private lateinit var btnExitCancel: TextView
+    private lateinit var btnExitConfirm: TextView
+    private var lastFocusBeforeExit: View? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -103,6 +107,13 @@ class MainActivity : AppCompatActivity() {
         tvServerBadge = findViewById(R.id.tvServerBadge)
         tvClock = findViewById(R.id.tvClock)
         tvToast = findViewById(R.id.tvToast)
+        exitConfirmOverlay = findViewById(R.id.exitConfirmOverlay)
+        btnExitCancel = findViewById(R.id.btnExitCancel)
+        btnExitConfirm = findViewById(R.id.btnExitConfirm)
+
+        btnExitCancel.setOnClickListener { setExitConfirmVisible(false) }
+        btnExitConfirm.setOnClickListener { finish() }
+        exitConfirmOverlay.setOnClickListener { setExitConfirmVisible(false) }
 
         buildNavRail()
         updateBadges()
@@ -110,18 +121,32 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (backStack.isNotEmpty()) {
+                if (exitConfirmOverlay.visibility == View.VISIBLE) {
+                    setExitConfirmVisible(false)
+                } else if (backStack.isNotEmpty()) {
                     val prev = backStack.removeLast()
                     showScreen(prev, pushBackStack = false)
                 } else if (currentScreen !is Screen.Home) {
                     showScreen(Screen.Home, pushBackStack = false)
                 } else {
-                    finish()
+                    setExitConfirmVisible(true)
                 }
             }
         })
 
         showScreen(Screen.Home, pushBackStack = false)
+    }
+
+    private fun setExitConfirmVisible(visible: Boolean) {
+        if (visible) {
+            lastFocusBeforeExit = currentFocus
+            exitConfirmOverlay.visibility = View.VISIBLE
+            btnExitCancel.requestFocus()
+        } else {
+            exitConfirmOverlay.visibility = View.GONE
+            lastFocusBeforeExit?.requestFocus()
+            lastFocusBeforeExit = null
+        }
     }
 
     override fun onResume() {
