@@ -6,8 +6,8 @@
     android:background="@drawable/bg_card_focus"
     android:clickable="true"
     android:focusable="true"
-    android:orientation="vertical"
-    android:padding="2dp">
+    android:foreground="@drawable/bg_focus_ring"
+    android:orientation="vertical">
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -40,7 +40,7 @@
         android:paddingStart="8dp"
         android:paddingTop="6dp"
         android:paddingEnd="8dp"
-        android:paddingBottom="6dp">
+        android:paddingBottom="7dp">
 
         <TextView
             android:id="@+id/epTitle"

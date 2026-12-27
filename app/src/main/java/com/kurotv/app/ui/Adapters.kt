@@ -2,6 +2,7 @@ package com.kurotv.app.ui
 
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.LayoutInflater
 import android.view.View
@@ -50,6 +51,7 @@ class PosterAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_poster, parent, false)
+        v.clipToOutline = true
         if (fillWidth) {
             v.layoutParams = (v.layoutParams as ViewGroup.MarginLayoutParams).apply {
                 width = ViewGroup.LayoutParams.MATCH_PARENT
@@ -111,20 +113,26 @@ class GenreAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val g = genres[position]
         val radius = 20f
-        val normal = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(g.startColor, g.endColor)
-        ).apply {
-            cornerRadius = radius
-            setStroke(2, Color.parseColor("#1AFFFFFF"))
-        }
-        val focused = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(g.startColor, g.endColor)
-        ).apply {
-            cornerRadius = radius
-            setStroke(4, Color.parseColor("#C9BBFF"))
-        }
+        val normal = InsetDrawable(
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(g.startColor, g.endColor)
+            ).apply {
+                cornerRadius = radius
+                setStroke(2, Color.parseColor("#1AFFFFFF"))
+            },
+            2
+        )
+        val focused = InsetDrawable(
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(g.startColor, g.endColor)
+            ).apply {
+                cornerRadius = radius
+                setStroke(5, Color.parseColor("#C9BBFF"))
+            },
+            2
+        )
         val states = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), focused)
             addState(intArrayOf(), normal)
@@ -153,6 +161,7 @@ class EpisodeAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_episode, parent, false)
+        v.clipToOutline = true
         return VH(v)
     }
 

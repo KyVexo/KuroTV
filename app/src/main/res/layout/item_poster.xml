@@ -7,8 +7,8 @@
     android:background="@drawable/bg_card_focus"
     android:clickable="true"
     android:focusable="true"
-    android:orientation="vertical"
-    android:padding="2dp">
+    android:foreground="@drawable/bg_focus_ring"
+    android:orientation="vertical">
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -27,7 +27,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="top|start"
-            android:layout_margin="6dp"
+            android:layout_margin="7dp"
             android:background="@drawable/bg_badge"
             android:paddingStart="5dp"
             android:paddingTop="2dp"
@@ -54,7 +54,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="7dp">
+        android:paddingStart="8dp"
+        android:paddingTop="7dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="8dp">
 
         <TextView
             android:id="@+id/posterTitle"

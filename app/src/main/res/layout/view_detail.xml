@@ -11,6 +11,8 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical"
         android:paddingBottom="28dp">
 
@@ -53,6 +55,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="18dp"
                     android:layout_weight="1"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
                     android:orientation="vertical">
 
                     <LinearLayout
@@ -113,6 +117,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
                         android:orientation="horizontal">
 
                         <TextView
@@ -192,7 +198,10 @@
             android:id="@+id/detailEpisodesRecycler"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:nestedScrollingEnabled="false"
+            android:padding="6dp"
             android:scrollbars="none" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

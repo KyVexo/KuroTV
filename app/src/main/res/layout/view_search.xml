@@ -81,6 +81,9 @@
             android:id="@+id/keyboardRecycler"
             android:layout_width="300dp"
             android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:padding="2dp"
             android:scrollbars="none" />
 
         <!-- Search results -->
@@ -88,7 +91,9 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_marginStart="16dp"
-            android:layout_weight="1">
+            android:layout_weight="1"
+            android:clipChildren="false"
+            android:clipToPadding="false">
 
             <TextView
                 android:id="@+id/searchStatus"
@@ -103,7 +108,9 @@
                 android:id="@+id/searchResultsRecycler"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:clipChildren="false"
                 android:clipToPadding="false"
+                android:padding="6dp"
                 android:paddingBottom="24dp"
                 android:scrollbars="none" />
         </FrameLayout>
