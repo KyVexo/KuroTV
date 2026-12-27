@@ -210,6 +210,23 @@
                     android:textSize="12sp" />
 
                 <TextView
+                    android:id="@+id/btnPlayerSkipIntro"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingStart="12dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="8dp"
+                    android:text="+85s Intro"
+                    android:textColor="@color/tv_highlight"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
                     android:id="@+id/btnPlayerNext"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

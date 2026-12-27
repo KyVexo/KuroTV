@@ -138,6 +138,22 @@
                             android:textStyle="bold" />
 
                         <TextView
+                            android:id="@+id/btnDetailFav"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="10dp"
+                            android:background="@drawable/bg_btn_secondary"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingStart="14dp"
+                            android:paddingTop="8dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="8dp"
+                            android:text="♡  Guardar"
+                            android:textColor="@color/tv_highlight"
+                            android:textSize="13sp" />
+
+                        <TextView
                             android:id="@+id/btnDetailLang"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
@@ -173,16 +189,56 @@
             </LinearLayout>
         </FrameLayout>
 
-        <TextView
-            android:id="@+id/detailEpisodesHeader"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            android:layout_marginBottom="10dp"
-            android:text="@string/episodes"
-            android:textColor="@color/white"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:layout_marginBottom="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/detailEpisodesHeader"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/episodes"
+                android:textColor="@color/white"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/detailEpisodesHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Mantén OK para marcar visto"
+                android:textColor="@color/tv_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Range chips for long anime (1–24, 25–48, …) -->
+        <HorizontalScrollView
+            android:id="@+id/epRangeScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingStart="2dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="2dp"
+            android:paddingBottom="4dp"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/epRangeContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
 
         <TextView
             android:id="@+id/detailStatus"

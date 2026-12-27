@@ -48,6 +48,25 @@
         android:clipChildren="false"
         android:clipToPadding="false"
         android:padding="6dp"
-        android:paddingBottom="24dp"
+        android:paddingBottom="12dp"
         android:scrollbars="none" />
+
+    <TextView
+        android:id="@+id/btnGridLoadMore"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_btn_secondary"
+        android:clickable="true"
+        android:focusable="true"
+        android:paddingStart="22dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="22dp"
+        android:paddingBottom="8dp"
+        android:text="Cargar más"
+        android:textColor="@color/tv_highlight"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 </LinearLayout>

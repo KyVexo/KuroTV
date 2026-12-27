@@ -153,6 +153,7 @@ class EpisodeAdapter(
     private val episodes: List<EpisodeItem>,
     private val isMovie: Boolean,
     private val slug: String,
+    private val onLongClick: ((EpisodeItem, Int) -> Unit)? = null,
     private val onClick: (EpisodeItem) -> Unit
 ) : RecyclerView.Adapter<EpisodeAdapter.VH>() {
 
@@ -221,6 +222,11 @@ class EpisodeAdapter(
 
         holder.itemView.applyTvFocusScale(app.prefs.lowRamMode)
         holder.itemView.setOnClickListener { onClick(ep) }
+        holder.itemView.setOnLongClickListener {
+            val cb = onLongClick ?: return@setOnLongClickListener false
+            cb(ep, holder.bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: position)
+            true
+        }
     }
 
     override fun getItemCount(): Int = episodes.size

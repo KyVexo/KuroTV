@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -22,9 +23,13 @@ import com.kurotv.app.KuroApp
 import com.kurotv.app.R
 import com.kurotv.app.data.AnimeAv1Api
 import com.kurotv.app.data.AnimeItem
+import com.kurotv.app.data.HttpClient
 import com.kurotv.app.data.RowSection
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     private sealed class Screen {
         data object Home : Screen()
+        data object Favorites : Screen()
         data object Search : Screen()
         data object Movies : Screen()
         data object Series : Screen()
@@ -44,8 +50,15 @@ class MainActivity : AppCompatActivity() {
 
     private data class NavEntry(val id: String, val label: String, val iconRes: Int, val screen: Screen)
 
+    private data class GridCacheEntry(
+        val items: MutableList<AnimeItem>,
+        var page: Int,
+        var hasMore: Boolean
+    )
+
     private val navEntries = listOf(
         NavEntry("home", "Inicio", R.drawable.ic_home, Screen.Home),
+        NavEntry("favorites", "Mi lista", R.drawable.ic_favorite, Screen.Favorites),
         NavEntry("search", "Buscar", R.drawable.ic_search, Screen.Search),
         NavEntry("movies", "Películas", R.drawable.ic_movies, Screen.Movies),
         NavEntry("series", "Series", R.drawable.ic_series, Screen.Series),
@@ -65,8 +78,9 @@ class MainActivity : AppCompatActivity() {
     private val backStack = ArrayDeque<Screen>()
     private var currentScreen: Screen = Screen.Home
     private var cachedHomeRows: List<RowSection>? = null
-    private val gridCache = HashMap<String, List<AnimeItem>>()
+    private val gridCache = HashMap<String, GridCacheEntry>()
     private var currentEpisodesAdapter: EpisodeAdapter? = null
+    private var detailRefreshCallback: (() -> Unit)? = null
     private var activeLoadJob: Job? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -113,11 +127,14 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateBadges()
-        // Refresh "Continuar viendo" or episode progress/watched states when returning from PlayerActivity
+        // Refresh "Continuar viendo", Favorites, or episode progress/watched states when returning
         if (currentScreen is Screen.Home && cachedHomeRows != null) {
             showHome(forceRefresh = false)
+        } else if (currentScreen is Screen.Favorites) {
+            showFavorites()
         } else if (currentScreen is Screen.Detail) {
             currentEpisodesAdapter?.notifyDataSetChanged()
+            detailRefreshCallback?.invoke()
         }
     }
 
@@ -146,6 +163,7 @@ class MainActivity : AppCompatActivity() {
     private fun highlightNav(screen: Screen) {
         val activeId = when (screen) {
             is Screen.Home, is Screen.Detail -> "home"
+            is Screen.Favorites -> "favorites"
             is Screen.Search -> "search"
             is Screen.Movies -> "movies"
             is Screen.Series -> "series"
@@ -182,6 +200,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showScreen(screen: Screen, pushBackStack: Boolean = true) {
         activeLoadJob?.cancel()
+        detailRefreshCallback = null
+        currentEpisodesAdapter = null
         if (pushBackStack && currentScreen != screen) {
             backStack.addLast(currentScreen)
         }
@@ -190,11 +210,12 @@ class MainActivity : AppCompatActivity() {
 
         when (screen) {
             is Screen.Home -> showHome(forceRefresh = false)
+            is Screen.Favorites -> showFavorites()
             is Screen.Search -> showSearch()
-            is Screen.Movies -> showGrid("Películas", cacheKey = "movies", loadBlock = { app.api.loadMovies(1) })
-            is Screen.Series -> showGrid("Series", cacheKey = "series", loadBlock = { app.api.loadSeries(1) })
+            is Screen.Movies -> showGrid("Películas", cacheKey = "movies") { page -> app.api.loadMoviesPaged(page) }
+            is Screen.Series -> showGrid("Series", cacheKey = "series") { page -> app.api.loadSeriesPaged(page) }
             is Screen.Genres -> showGenres()
-            is Screen.GenreBrowse -> showGrid(screen.name, cacheKey = "genre:${screen.slug}", loadBlock = { app.api.loadGenre(screen.slug, 1) })
+            is Screen.GenreBrowse -> showGrid(screen.name, cacheKey = "genre:${screen.slug}") { page -> app.api.loadGenrePaged(screen.slug, page) }
             is Screen.Detail -> showDetail(screen.item)
             is Screen.Settings -> showSettings()
         }
@@ -333,9 +354,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------
-    // Movies / Series / Genre Grid
+    // Favorites / Mi lista (instant local SharedPreferences grid)
     // ------------------------------------------------------------------
-    private fun showGrid(title: String, cacheKey: String, loadBlock: suspend () -> List<AnimeItem>) {
+    private fun showFavorites() {
+        val root = LayoutInflater.from(this).inflate(R.layout.view_grid, stageContainer, false)
+        stageContainer.removeAllViews()
+        stageContainer.addView(root)
+
+        root.findViewById<TextView>(R.id.gridTitle).text = "Mi lista"
+        val countText = root.findViewById<TextView>(R.id.gridCount)
+        val statusText = root.findViewById<TextView>(R.id.gridStatus)
+        val recycler = root.findViewById<RecyclerView>(R.id.gridRecycler)
+        recycler.layoutManager = GridLayoutManager(this, 5)
+        recycler.setHasFixedSize(false)
+
+        val favs = app.prefs.getFavorites()
+        countText.text = "${favs.size} guardados"
+        if (favs.isEmpty()) {
+            statusText.visibility = View.VISIBLE
+            statusText.text = "Aún no tienes animes en Mi lista.\nPulsa «Guardar» en cualquier anime para agregarlo aquí."
+        } else {
+            statusText.visibility = View.GONE
+            recycler.adapter = PosterAdapter(favs, fillWidth = true) { clicked ->
+                showScreen(Screen.Detail(clicked))
+            }
+            recycler.post { recycler.getChildAt(0)?.requestFocus() }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Movies / Series / Genre Grid (with Cargar más pagination)
+    // ------------------------------------------------------------------
+    private fun showGrid(
+        title: String,
+        cacheKey: String,
+        loadPage: suspend (Int) -> AnimeAv1Api.PagedCatalog
+    ) {
         val root = LayoutInflater.from(this).inflate(R.layout.view_grid, stageContainer, false)
         stageContainer.removeAllViews()
         stageContainer.addView(root)
@@ -344,27 +398,74 @@ class MainActivity : AppCompatActivity() {
         val countText = root.findViewById<TextView>(R.id.gridCount)
         val statusText = root.findViewById<TextView>(R.id.gridStatus)
         val recycler = root.findViewById<RecyclerView>(R.id.gridRecycler)
+        val btnLoadMore = root.findViewById<TextView>(R.id.btnGridLoadMore)
         recycler.layoutManager = GridLayoutManager(this, 5)
         recycler.setHasFixedSize(false)
 
-        fun bindGrid(items: List<AnimeItem>) {
-            if (items.isEmpty()) {
+        var adapter: PosterAdapter? = null
+        var loadingMore = false
+
+        fun updateUi(entry: GridCacheEntry, focusFirst: Boolean) {
+            if (entry.items.isEmpty()) {
                 statusText.visibility = View.VISIBLE
                 statusText.text = getString(R.string.no_results)
                 countText.text = "0 títulos"
+                btnLoadMore.visibility = View.GONE
             } else {
                 statusText.visibility = View.GONE
-                countText.text = "${items.size} títulos"
-                recycler.adapter = PosterAdapter(items, fillWidth = true) { clicked ->
-                    showScreen(Screen.Detail(clicked))
+                countText.text = "${entry.items.size} títulos"
+                if (adapter == null) {
+                    adapter = PosterAdapter(entry.items, fillWidth = true) { clicked ->
+                        showScreen(Screen.Detail(clicked))
+                    }
+                    recycler.adapter = adapter
+                } else {
+                    adapter?.notifyDataSetChanged()
                 }
-                recycler.post { recycler.getChildAt(0)?.requestFocus() }
+                btnLoadMore.visibility = if (entry.hasMore) View.VISIBLE else View.GONE
+                btnLoadMore.text = "Cargar más"
+                if (focusFirst) {
+                    recycler.post { recycler.getChildAt(0)?.requestFocus() }
+                }
+            }
+        }
+
+        btnLoadMore.setOnClickListener {
+            val entry = gridCache[cacheKey] ?: return@setOnClickListener
+            if (loadingMore || !entry.hasMore) return@setOnClickListener
+            loadingMore = true
+            btnLoadMore.text = "Cargando…"
+            val nextPage = entry.page + 1
+            activeLoadJob = lifecycleScope.launch {
+                try {
+                    val res = loadPage(nextPage)
+                    val existingIds = entry.items.mapTo(HashSet()) { it.id }
+                    val added = res.items.filter { it.id !in existingIds }
+                    val prevSize = entry.items.size
+                    entry.items.addAll(added)
+                    entry.page = nextPage
+                    entry.hasMore = res.hasMore
+                    countText.text = "${entry.items.size} títulos"
+                    if (added.isNotEmpty()) {
+                        adapter?.notifyItemRangeInserted(prevSize, added.size)
+                    }
+                    btnLoadMore.visibility = if (entry.hasMore) View.VISIBLE else View.GONE
+                    btnLoadMore.text = "Cargar más"
+                    if (added.isNotEmpty()) {
+                        showToast("+${added.size} títulos cargados")
+                    }
+                } catch (e: Exception) {
+                    btnLoadMore.text = "Reintentar"
+                    showToast("Error al cargar página $nextPage")
+                } finally {
+                    loadingMore = false
+                }
             }
         }
 
         val cached = gridCache[cacheKey]
         if (cached != null) {
-            bindGrid(cached)
+            updateUi(cached, focusFirst = true)
             return
         }
 
@@ -373,9 +474,10 @@ class MainActivity : AppCompatActivity() {
 
         activeLoadJob = lifecycleScope.launch {
             try {
-                val items = loadBlock()
-                if (items.isNotEmpty()) gridCache[cacheKey] = items
-                bindGrid(items)
+                val res = loadPage(1)
+                val entry = GridCacheEntry(res.items.toMutableList(), page = 1, hasMore = res.hasMore)
+                if (entry.items.isNotEmpty()) gridCache[cacheKey] = entry
+                updateUi(entry, focusFirst = true)
             } catch (e: Exception) {
                 statusText.text = "Error: ${e.message ?: "no disponible"}"
             }
@@ -497,7 +599,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------
-    // Detail + Episodes (with full-reveal header scroll!)
+    // Detail + Episodes (with full-reveal header scroll, ranges & resume!)
     // ------------------------------------------------------------------
     private fun showDetail(item: AnimeItem) {
         val root = LayoutInflater.from(this).inflate(R.layout.view_detail, stageContainer, false)
@@ -512,9 +614,13 @@ class MainActivity : AppCompatActivity() {
         val titleView = root.findViewById<TextView>(R.id.detailTitle)
         val overviewView = root.findViewById<TextView>(R.id.detailOverview)
         val btnPlay = root.findViewById<TextView>(R.id.btnDetailPlay)
+        val btnFav = root.findViewById<TextView>(R.id.btnDetailFav)
         val btnLang = root.findViewById<TextView>(R.id.btnDetailLang)
         val btnBack = root.findViewById<TextView>(R.id.btnDetailBack)
         val epHeader = root.findViewById<TextView>(R.id.detailEpisodesHeader)
+        val epHint = root.findViewById<TextView>(R.id.detailEpisodesHint)
+        val rangeScroll = root.findViewById<HorizontalScrollView>(R.id.epRangeScroll)
+        val rangeContainer = root.findViewById<LinearLayout>(R.id.epRangeContainer)
         val statusText = root.findViewById<TextView>(R.id.detailStatus)
         val epRecycler = root.findViewById<RecyclerView>(R.id.detailEpisodesRecycler)
 
@@ -532,8 +638,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
         btnPlay.onFocusChangeListener = revealHeader
+        btnFav.onFocusChangeListener = revealHeader
         btnLang.onFocusChangeListener = revealHeader
         btnBack.onFocusChangeListener = revealHeader
+
+        var favItem = item
+        fun refreshFavButton() {
+            val saved = app.prefs.isFavorite(favItem.slug)
+            btnFav.text = if (saved) "♥  En mi lista" else "♡  Guardar"
+            btnFav.setTextColor(
+                ContextCompat.getColor(this, if (saved) R.color.tv_ok else R.color.tv_highlight)
+            )
+        }
+        refreshFavButton()
+        btnFav.setOnClickListener {
+            val added = app.prefs.toggleFavorite(favItem)
+            refreshFavButton()
+            showToast(if (added) "Guardado en Mi lista" else "Quitado de Mi lista")
+        }
 
         app.imageLoader.load(item.backdrop ?: item.poster, backdrop, reqWidth = 720, reqHeight = 320)
         app.imageLoader.load(item.poster, poster, reqWidth = 240, reqHeight = 360)
@@ -543,6 +665,7 @@ class MainActivity : AppCompatActivity() {
         overviewView.text = item.overview.ifEmpty { "Cargando detalles…" }
         btnPlay.text = if (item.isMovie) "▶  Ver película" else "▶  Ver Episodio 1"
         btnLang.text = "Audio: ${app.prefs.idiomaShort()}"
+        epHint.visibility = if (item.isMovie) View.GONE else View.VISIBLE
 
         btnLang.setOnClickListener {
             app.prefs.cycleIdioma()
@@ -562,6 +685,15 @@ class MainActivity : AppCompatActivity() {
         activeLoadJob = lifecycleScope.launch {
             try {
                 val detail = app.api.loadEpisodes(item.slug)
+                favItem = item.copy(
+                    id = detail.id,
+                    title = detail.title,
+                    isMovie = detail.isMovie,
+                    poster = detail.poster,
+                    backdrop = detail.backdrop,
+                    overview = detail.overview,
+                    year = detail.year
+                )
                 titleView.text = detail.title
                 if (detail.overview.isNotEmpty()) overviewView.text = detail.overview
                 if (detail.year.isNotEmpty()) yearView.text = detail.year
@@ -570,18 +702,111 @@ class MainActivity : AppCompatActivity() {
                 }
                 val epNumbers = detail.episodes.map { it.number }
 
-                btnPlay.setOnClickListener {
-                    val firstEp = epNumbers.firstOrNull() ?: 1
-                    openPlayer(detail.slug, detail.title, firstEp, detail.isMovie, detail.id, detail.poster, detail.backdrop, epNumbers)
+                fun refreshPlayButton() {
+                    if (detail.isMovie) {
+                        val state = app.prefs.getEpisodeProgress(detail.slug, epNumbers.firstOrNull() ?: 1)
+                        btnPlay.text = if (state != null && !state.watched && state.positionMs > 5_000L) {
+                            "▶  Continuar película"
+                        } else {
+                            "▶  Ver película"
+                        }
+                        btnPlay.setOnClickListener {
+                            openPlayer(detail.slug, detail.title, epNumbers.firstOrNull() ?: 1, true, detail.id, detail.poster, detail.backdrop, epNumbers)
+                        }
+                    } else {
+                        val (resumeEp, inProgress) = app.prefs.getResumeEpisode(detail.slug, epNumbers)
+                        btnPlay.text = if (inProgress) "▶  Continuar Ep. $resumeEp" else "▶  Ver Ep. $resumeEp"
+                        btnPlay.setOnClickListener {
+                            openPlayer(detail.slug, detail.title, resumeEp, false, detail.id, detail.poster, detail.backdrop, epNumbers)
+                        }
+                    }
                 }
+                refreshPlayButton()
+                detailRefreshCallback = ::refreshPlayButton
 
                 epHeader.text = if (detail.isMovie) "Película" else "Episodios (${detail.episodes.size})"
+                epHint.visibility = if (detail.isMovie) View.GONE else View.VISIBLE
                 statusText.visibility = View.GONE
-                val adapter = EpisodeAdapter(detail.episodes, detail.isMovie, detail.slug) { ep ->
-                    openPlayer(detail.slug, detail.title, ep.number, detail.isMovie, detail.id, detail.poster, detail.backdrop, epNumbers)
+
+                // Chunk episodes into ranges of 24 for long series (Naruto, One Piece, etc.)
+                val chunkSize = 24
+                val chunks = if (detail.episodes.size > chunkSize) {
+                    detail.episodes.chunked(chunkSize)
+                } else {
+                    listOf(detail.episodes)
                 }
-                currentEpisodesAdapter = adapter
-                epRecycler.adapter = adapter
+
+                var selectedRangeIndex = 0
+                if (chunks.size > 1) {
+                    val (resumeEp, _) = app.prefs.getResumeEpisode(detail.slug, epNumbers)
+                    val found = chunks.indexOfFirst { chunk -> chunk.any { it.number == resumeEp } }
+                    if (found >= 0) selectedRangeIndex = found
+                }
+
+                fun bindRange(index: Int) {
+                    selectedRangeIndex = index
+                    val slice = chunks.getOrNull(index) ?: emptyList()
+                    var adapterRef: EpisodeAdapter? = null
+                    val adapter = EpisodeAdapter(
+                        episodes = slice,
+                        isMovie = detail.isMovie,
+                        slug = detail.slug,
+                        onLongClick = { ep, pos ->
+                            val nowWatched = app.prefs.toggleEpisodeWatched(detail.slug, ep.number)
+                            adapterRef?.notifyItemChanged(pos)
+                            refreshPlayButton()
+                            showToast(
+                                if (nowWatched) "Episodio ${ep.number} marcado como visto"
+                                else "Episodio ${ep.number} desmarcado"
+                            )
+                        },
+                        onClick = { ep ->
+                            openPlayer(detail.slug, detail.title, ep.number, detail.isMovie, detail.id, detail.poster, detail.backdrop, epNumbers)
+                        }
+                    )
+                    adapterRef = adapter
+                    currentEpisodesAdapter = adapter
+                    epRecycler.adapter = adapter
+                }
+
+                if (chunks.size > 1) {
+                    rangeScroll.visibility = View.VISIBLE
+                    rangeContainer.removeAllViews()
+                    val chips = ArrayList<TextView>(chunks.size)
+                    fun styleChips() {
+                        chips.forEachIndexed { idx, chip ->
+                            val active = idx == selectedRangeIndex
+                            chip.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+                            chip.setTextColor(
+                                ContextCompat.getColor(this@MainActivity, if (active) R.color.white else R.color.tv_highlight)
+                            )
+                        }
+                    }
+                    chunks.forEachIndexed { idx, chunk ->
+                        val chip = TextView(this@MainActivity).apply {
+                            text = "${chunk.first().number}–${chunk.last().number}"
+                            textSize = 12f
+                            isFocusable = true
+                            isClickable = true
+                            setPadding(28, 12, 28, 12)
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { marginEnd = 10 }
+                            setOnClickListener {
+                                bindRange(idx)
+                                styleChips()
+                            }
+                        }
+                        chips.add(chip)
+                        rangeContainer.addView(chip)
+                    }
+                    styleChips()
+                    bindRange(selectedRangeIndex)
+                } else {
+                    rangeScroll.visibility = View.GONE
+                    bindRange(0)
+                }
             } catch (e: Exception) {
                 statusText.text = "No se pudieron cargar los episodios: ${e.message ?: "error"}"
             }
@@ -589,7 +814,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------
-    // Settings (exact plugin settings + low-RAM mode + cache limit)
+    // Settings (plugin settings + cache clear + refresh + update check)
     // ------------------------------------------------------------------
     private fun showSettings() {
         val root = LayoutInflater.from(this).inflate(R.layout.view_settings, stageContainer, false)
@@ -604,6 +829,18 @@ class MainActivity : AppCompatActivity() {
         val valLowRam = root.findViewById<TextView>(R.id.valLowRam)
         val rowCache = root.findViewById<View>(R.id.rowCache)
         val valCache = root.findViewById<TextView>(R.id.valCache)
+        val rowClearCache = root.findViewById<View>(R.id.rowClearCache)
+        val valClearCache = root.findViewById<TextView>(R.id.valClearCache)
+        val rowRefreshCatalog = root.findViewById<View>(R.id.rowRefreshCatalog)
+        val rowCheckUpdate = root.findViewById<View>(R.id.rowCheckUpdate)
+        val valCheckUpdate = root.findViewById<TextView>(R.id.valCheckUpdate)
+        val descCheckUpdate = root.findViewById<TextView>(R.id.descCheckUpdate)
+
+        val currentVersion = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "1.1.0"
+        } catch (_: Exception) {
+            "1.1.0"
+        }
 
         fun refresh() {
             valIdioma.text = "${app.prefs.idiomaLabel()} ▸"
@@ -613,6 +850,9 @@ class MainActivity : AppCompatActivity() {
                 ContextCompat.getColor(this, if (app.prefs.lowRamMode) R.color.tv_ok else R.color.tv_muted)
             )
             valCache.text = "${app.prefs.cacheMb} MB ▸"
+            val usedMb = app.imageLoader.diskCacheBytes() / (1024.0 * 1024.0)
+            valClearCache.text = String.format(Locale.US, "%.1f MB usados", usedMb)
+            valCheckUpdate.text = "v$currentVersion ▸"
             updateBadges()
         }
         refresh()
@@ -639,7 +879,63 @@ class MainActivity : AppCompatActivity() {
             refresh()
             showToast("Caché máxima: $mb MB")
         }
+        rowClearCache.setOnClickListener {
+            app.imageLoader.clearAllCache()
+            refresh()
+            showToast("Caché de imágenes limpiada")
+        }
+        rowRefreshCatalog.setOnClickListener {
+            cachedHomeRows = null
+            gridCache.clear()
+            app.prefs.clearGenreCovers()
+            showToast("Catálogo marcado para refrescar")
+        }
+        rowCheckUpdate.setOnClickListener {
+            valCheckUpdate.text = "Buscando…"
+            lifecycleScope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        val res = HttpClient.get(
+                            "https://api.github.com/repos/KyVexo/KuroTV/releases/latest",
+                            headers = mapOf("Accept" to "application/vnd.github+json"),
+                            timeoutMs = 8_000
+                        )
+                        if (!res.isOk) throw RuntimeException("HTTP ${res.status}")
+                        val json = JSONObject(res.body)
+                        val tag = json.optString("tag_name", "").removePrefix("v")
+                        val name = json.optString("name", "v$tag")
+                        tag to name
+                    }
+                    val (latest, name) = result
+                    if (isNewerVersion(latest, currentVersion)) {
+                        valCheckUpdate.text = "Nueva: v$latest"
+                        valCheckUpdate.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.tv_warn))
+                        descCheckUpdate.text = "Disponible en github.com/KyVexo/KuroTV/releases ($name)"
+                        showToast("Hay una actualización: v$latest")
+                    } else {
+                        valCheckUpdate.text = "Al día (v$currentVersion)"
+                        valCheckUpdate.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.tv_ok))
+                        showToast("Ya tienes la última versión")
+                    }
+                } catch (e: Exception) {
+                    valCheckUpdate.text = "v$currentVersion ▸"
+                    showToast("No se pudo comprobar actualizaciones")
+                }
+            }
+        }
         rowIdioma.requestFocus()
+    }
+
+    private fun isNewerVersion(candidate: String, current: String): Boolean {
+        val cParts = candidate.split(".").map { it.toIntOrNull() ?: 0 }
+        val curParts = current.split(".").map { it.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(cParts.size, curParts.size)
+        for (i in 0 until maxLen) {
+            val a = cParts.getOrElse(i) { 0 }
+            val b = curParts.getOrElse(i) { 0 }
+            if (a != b) return a > b
+        }
+        return false
     }
 
     private fun openPlayer(

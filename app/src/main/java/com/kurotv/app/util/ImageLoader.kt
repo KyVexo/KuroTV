@@ -81,6 +81,16 @@ class ImageLoader(context: Context, private val prefs: Prefs) {
         memCache.evictAll()
     }
 
+    fun diskCacheBytes(): Long {
+        val files = cacheDir.listFiles() ?: return 0L
+        return files.sumOf { it.length() }
+    }
+
+    fun clearAllCache() {
+        memCache.evictAll()
+        cacheDir.listFiles()?.forEach { it.delete() }
+    }
+
     fun trimDiskCacheIfNeeded() {
         val maxBytes = prefs.cacheMb.toLong() * 1024L * 1024L
         val files = cacheDir.listFiles() ?: return

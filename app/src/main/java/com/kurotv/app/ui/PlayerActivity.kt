@@ -137,11 +137,13 @@ class PlayerActivity : AppCompatActivity() {
         btnPlayPause = findViewById(R.id.btnPlayerPlayPause)
         btnSeekBack = findViewById(R.id.btnPlayerSeekBack)
         btnSeekFwd = findViewById(R.id.btnPlayerSeekFwd)
+        val btnSkipIntro = findViewById<TextView>(R.id.btnPlayerSkipIntro)
         btnNext = findViewById(R.id.btnPlayerNext)
         btnLang = findViewById(R.id.btnPlayerLang)
         btnServer = findViewById(R.id.btnPlayerServer)
         serverPickerPanel = findViewById(R.id.serverPickerPanel)
         serverPickerList = findViewById(R.id.serverPickerList)
+        btnSkipIntro.setOnClickListener { seekBy(85_000L); scheduleOsdHide() }
     }
 
     private fun setupControls() {

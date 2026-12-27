@@ -224,19 +224,34 @@ class AnimeAv1Api(private val prefs: Prefs) {
         }
     }
 
-    suspend fun loadMovies(page: Int = 1): List<AnimeItem> = withContext(Dispatchers.IO) {
+    data class PagedCatalog(
+        val items: List<AnimeItem>,
+        val hasMore: Boolean,
+        val totalPages: Int
+    )
+
+    suspend fun loadMoviesPaged(page: Int = 1): PagedCatalog = withContext(Dispatchers.IO) {
         val p = paramsFor("peli") ?: throw AnimeAv1Exception("unavailable", "Filtro de películas no disponible")
-        dedupe(loadCatalog(p, page).items)
+        val res = loadCatalog(p, page)
+        PagedCatalog(dedupe(res.items), page < res.totalPages, res.totalPages)
     }
 
-    suspend fun loadSeries(page: Int = 1): List<AnimeItem> = withContext(Dispatchers.IO) {
+    suspend fun loadSeriesPaged(page: Int = 1): PagedCatalog = withContext(Dispatchers.IO) {
         val res = loadCatalog(emptyMap(), page)
-        dedupe(res.raw.filter { !isMovie(it) }.mapNotNull(::toItem))
+        val items = dedupe(res.raw.filter { !isMovie(it) }.mapNotNull(::toItem))
+        PagedCatalog(items, page < res.totalPages, res.totalPages)
     }
 
-    suspend fun loadGenre(slug: String, page: Int = 1): List<AnimeItem> = withContext(Dispatchers.IO) {
-        dedupe(loadCatalog(mapOf("genre" to slug), page).items)
+    suspend fun loadGenrePaged(slug: String, page: Int = 1): PagedCatalog = withContext(Dispatchers.IO) {
+        val res = loadCatalog(mapOf("genre" to slug), page)
+        PagedCatalog(dedupe(res.items), page < res.totalPages, res.totalPages)
     }
+
+    suspend fun loadMovies(page: Int = 1): List<AnimeItem> = loadMoviesPaged(page).items
+
+    suspend fun loadSeries(page: Int = 1): List<AnimeItem> = loadSeriesPaged(page).items
+
+    suspend fun loadGenre(slug: String, page: Int = 1): List<AnimeItem> = loadGenrePaged(slug, page).items
 
     suspend fun loadGenreCovers(): Map<String, String> = withContext(Dispatchers.IO) {
         coroutineScope {
