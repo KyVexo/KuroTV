@@ -238,6 +238,33 @@ class AnimeAv1Api(private val prefs: Prefs) {
         dedupe(loadCatalog(mapOf("genre" to slug), page).items)
     }
 
+    suspend fun loadGenreCovers(): Map<String, String> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val results = GENEROS.map { g ->
+                async {
+                    try {
+                        val items = loadCatalog(mapOf("genre" to g.slug, "order" to "popular"), 1).items
+                            .ifEmpty { loadCatalog(mapOf("genre" to g.slug), 1).items }
+                        g.slug to items
+                    } catch (_: Exception) {
+                        g.slug to emptyList()
+                    }
+                }
+            }.awaitAll()
+
+            val usedIds = HashSet<String>()
+            val chosen = LinkedHashMap<String, String>()
+            for ((slug, items) in results) {
+                val pick = items.firstOrNull { it.id !in usedIds } ?: items.firstOrNull()
+                if (pick != null) {
+                    usedIds.add(pick.id)
+                    chosen[slug] = pick.poster
+                }
+            }
+            chosen
+        }
+    }
+
     suspend fun search(query: String): List<AnimeItem> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (q.isEmpty()) return@withContext emptyList()

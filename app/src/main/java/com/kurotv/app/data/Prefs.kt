@@ -213,6 +213,29 @@ class Prefs(context: Context) {
         for (i in 0 until toDrop) map.remove(keys[i].first)
     }
 
+    fun getGenreCovers(): Map<String, String> {
+        val raw = sp.getString(KEY_GENRE_COVERS, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val out = LinkedHashMap<String, String>()
+            val it = obj.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                val v = obj.optString(k, "")
+                if (v.isNotEmpty()) out[k] = v
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveGenreCovers(covers: Map<String, String>) {
+        val obj = JSONObject()
+        covers.forEach { (k, v) -> obj.put(k, v) }
+        sp.edit().putString(KEY_GENRE_COVERS, obj.toString()).apply()
+    }
+
     companion object {
         private const val KEY_IDIOMA = "idioma"
         private const val KEY_SERVIDOR = "servidor"
@@ -220,6 +243,7 @@ class Prefs(context: Context) {
         private const val KEY_CACHE_MB = "cache_mb"
         private const val KEY_CONTINUE = "continue_watching"
         private const val KEY_EPISODES = "episode_progress"
+        private const val KEY_GENRE_COVERS = "genre_covers"
         private const val WATCHED_THRESHOLD_PCT = 90
         private const val MAX_EPISODE_ENTRIES = 400
     }

@@ -2,18 +2,38 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/genreCard"
     android:layout_width="match_parent"
-    android:layout_height="96dp"
+    android:layout_height="104dp"
     android:layout_margin="6dp"
+    android:background="@drawable/bg_card_focus"
     android:clickable="true"
     android:focusable="true"
-    android:padding="14dp">
+    android:foreground="@drawable/bg_focus_ring">
+
+    <!-- Real representative anime cover image -->
+    <ImageView
+        android:id="@+id/genreImage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop" />
+
+    <!-- Subtle genre-colored scrim so title always pops cleanly -->
+    <View
+        android:id="@+id/genreOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
     <TextView
         android:id="@+id/genreTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp"
         android:textColor="@color/white"
-        android:textSize="15sp"
+        android:textSize="16sp"
         android:textStyle="bold" />
 </FrameLayout>

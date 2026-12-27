@@ -97,49 +97,52 @@ class PosterAdapter(
 
 class GenreAdapter(
     private val genres: List<GenreDef>,
+    private var coverUrls: Map<String, String> = emptyMap(),
     private val onClick: (GenreDef) -> Unit
 ) : RecyclerView.Adapter<GenreAdapter.VH>() {
 
     class VH(view: View) : RecyclerView.ViewHolder(view) {
         val card: View = view.findViewById(R.id.genreCard)
+        val image: ImageView = view.findViewById(R.id.genreImage)
+        val overlay: View = view.findViewById(R.id.genreOverlay)
         val title: TextView = view.findViewById(R.id.genreTitle)
+    }
+
+    fun updateCovers(newCovers: Map<String, String>) {
+        coverUrls = newCovers
+        notifyDataSetChanged()
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_genre, parent, false)
+        v.clipToOutline = true
         return VH(v)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val g = genres[position]
-        val radius = 20f
-        val normal = InsetDrawable(
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(g.startColor, g.endColor)
-            ).apply {
-                cornerRadius = radius
-                setStroke(2, Color.parseColor("#1AFFFFFF"))
-            },
-            2
+        val app = KuroApp.instance
+        val coverUrl = coverUrls[g.slug]
+
+        // Colored mood fallback while image loads + dark bottom scrim for crisp TV legibility
+        val fallbackGrad = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(g.startColor, g.endColor)
         )
-        val focused = InsetDrawable(
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(g.startColor, g.endColor)
-            ).apply {
-                cornerRadius = radius
-                setStroke(5, Color.parseColor("#C9BBFF"))
-            },
-            2
-        )
-        val states = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), focused)
-            addState(intArrayOf(), normal)
+        holder.image.setImageDrawable(fallbackGrad)
+        if (!coverUrl.isNullOrEmpty()) {
+            app.imageLoader.load(coverUrl, holder.image, reqWidth = 360, reqHeight = 200)
         }
-        holder.card.background = states
+
+        val tintedStart = Color.argb(96, Color.red(g.startColor), Color.green(g.startColor), Color.blue(g.startColor))
+        val darkBottom = Color.argb(225, 11, 11, 18)
+        holder.overlay.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(tintedStart, darkBottom)
+        )
+
         holder.title.text = g.name
-        holder.card.applyTvFocusScale(KuroApp.instance.prefs.lowRamMode)
+        holder.card.applyTvFocusScale(app.prefs.lowRamMode)
         holder.card.setOnClickListener { onClick(g) }
     }
 

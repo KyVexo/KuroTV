@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     private val backStack = ArrayDeque<Screen>()
     private var currentScreen: Screen = Screen.Home
     private var cachedHomeRows: List<RowSection>? = null
+    private val gridCache = HashMap<String, List<AnimeItem>>()
     private var currentEpisodesAdapter: EpisodeAdapter? = null
     private var activeLoadJob: Job? = null
 
@@ -190,10 +191,10 @@ class MainActivity : AppCompatActivity() {
         when (screen) {
             is Screen.Home -> showHome(forceRefresh = false)
             is Screen.Search -> showSearch()
-            is Screen.Movies -> showGrid("Películas", loadBlock = { app.api.loadMovies(1) })
-            is Screen.Series -> showGrid("Series", loadBlock = { app.api.loadSeries(1) })
+            is Screen.Movies -> showGrid("Películas", cacheKey = "movies", loadBlock = { app.api.loadMovies(1) })
+            is Screen.Series -> showGrid("Series", cacheKey = "series", loadBlock = { app.api.loadSeries(1) })
             is Screen.Genres -> showGenres()
-            is Screen.GenreBrowse -> showGrid(screen.name, loadBlock = { app.api.loadGenre(screen.slug, 1) })
+            is Screen.GenreBrowse -> showGrid(screen.name, cacheKey = "genre:${screen.slug}", loadBlock = { app.api.loadGenre(screen.slug, 1) })
             is Screen.Detail -> showDetail(screen.item)
             is Screen.Settings -> showSettings()
         }
@@ -334,7 +335,7 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------
     // Movies / Series / Genre Grid
     // ------------------------------------------------------------------
-    private fun showGrid(title: String, loadBlock: suspend () -> List<AnimeItem>) {
+    private fun showGrid(title: String, cacheKey: String, loadBlock: suspend () -> List<AnimeItem>) {
         val root = LayoutInflater.from(this).inflate(R.layout.view_grid, stageContainer, false)
         stageContainer.removeAllViews()
         stageContainer.addView(root)
@@ -346,23 +347,35 @@ class MainActivity : AppCompatActivity() {
         recycler.layoutManager = GridLayoutManager(this, 5)
         recycler.setHasFixedSize(false)
 
+        fun bindGrid(items: List<AnimeItem>) {
+            if (items.isEmpty()) {
+                statusText.visibility = View.VISIBLE
+                statusText.text = getString(R.string.no_results)
+                countText.text = "0 títulos"
+            } else {
+                statusText.visibility = View.GONE
+                countText.text = "${items.size} títulos"
+                recycler.adapter = PosterAdapter(items, fillWidth = true) { clicked ->
+                    showScreen(Screen.Detail(clicked))
+                }
+                recycler.post { recycler.getChildAt(0)?.requestFocus() }
+            }
+        }
+
+        val cached = gridCache[cacheKey]
+        if (cached != null) {
+            bindGrid(cached)
+            return
+        }
+
         statusText.visibility = View.VISIBLE
         statusText.text = getString(R.string.loading)
 
         activeLoadJob = lifecycleScope.launch {
             try {
                 val items = loadBlock()
-                if (items.isEmpty()) {
-                    statusText.text = getString(R.string.no_results)
-                    countText.text = "0 títulos"
-                } else {
-                    statusText.visibility = View.GONE
-                    countText.text = "${items.size} títulos"
-                    recycler.adapter = PosterAdapter(items, fillWidth = true) { clicked ->
-                        showScreen(Screen.Detail(clicked))
-                    }
-                    recycler.post { recycler.getChildAt(0)?.requestFocus() }
-                }
+                if (items.isNotEmpty()) gridCache[cacheKey] = items
+                bindGrid(items)
             } catch (e: Exception) {
                 statusText.text = "Error: ${e.message ?: "no disponible"}"
             }
@@ -370,7 +383,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------
-    // Genres (exact 12 from plugin.js)
+    // Genres (exact 12 from plugin.js with real cached anime covers)
     // ------------------------------------------------------------------
     private fun showGenres() {
         val root = LayoutInflater.from(this).inflate(R.layout.view_genres, stageContainer, false)
@@ -380,10 +393,29 @@ class MainActivity : AppCompatActivity() {
         val recycler = root.findViewById<RecyclerView>(R.id.genresRecycler)
         recycler.layoutManager = GridLayoutManager(this, 4)
         recycler.setHasFixedSize(false)
-        recycler.adapter = GenreAdapter(AnimeAv1Api.GENEROS) { genre ->
+
+        val savedCovers = app.prefs.getGenreCovers()
+        val adapter = GenreAdapter(AnimeAv1Api.GENEROS, savedCovers) { genre ->
             showScreen(Screen.GenreBrowse(genre.slug, genre.name))
         }
+        recycler.adapter = adapter
         recycler.post { recycler.getChildAt(0)?.requestFocus() }
+
+        if (savedCovers.size < AnimeAv1Api.GENEROS.size) {
+            activeLoadJob = lifecycleScope.launch {
+                try {
+                    val fresh = app.api.loadGenreCovers()
+                    if (fresh.isNotEmpty()) {
+                        val merged = LinkedHashMap(savedCovers)
+                        merged.putAll(fresh)
+                        app.prefs.saveGenreCovers(merged)
+                        adapter.updateCovers(merged)
+                    }
+                } catch (_: Exception) {
+                    // Keep mood-color fallback silently if network fails
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------
