@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity() {
     private val backStack = ArrayDeque<Screen>()
     private var currentScreen: Screen = Screen.Home
     private var cachedHomeRows: List<RowSection>? = null
+    private var currentEpisodesAdapter: EpisodeAdapter? = null
     private var activeLoadJob: Job? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -111,9 +112,11 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateBadges()
-        // Refresh "Continuar viendo" when returning from PlayerActivity
+        // Refresh "Continuar viendo" or episode progress/watched states when returning from PlayerActivity
         if (currentScreen is Screen.Home && cachedHomeRows != null) {
             showHome(forceRefresh = false)
+        } else if (currentScreen is Screen.Detail) {
+            currentEpisodesAdapter?.notifyDataSetChanged()
         }
     }
 
@@ -542,9 +545,11 @@ class MainActivity : AppCompatActivity() {
 
                 epHeader.text = if (detail.isMovie) "Película" else "Episodios (${detail.episodes.size})"
                 statusText.visibility = View.GONE
-                epRecycler.adapter = EpisodeAdapter(detail.episodes, detail.isMovie, detail.slug) { ep ->
+                val adapter = EpisodeAdapter(detail.episodes, detail.isMovie, detail.slug) { ep ->
                     openPlayer(detail.slug, detail.title, ep.number, detail.isMovie, detail.id, detail.poster, detail.backdrop, epNumbers)
                 }
+                currentEpisodesAdapter = adapter
+                epRecycler.adapter = adapter
             } catch (e: Exception) {
                 statusText.text = "No se pudieron cargar los episodios: ${e.message ?: "error"}"
             }

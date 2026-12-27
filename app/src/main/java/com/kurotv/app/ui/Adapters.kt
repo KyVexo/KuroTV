@@ -155,6 +155,9 @@ class EpisodeAdapter(
 
     class VH(view: View) : RecyclerView.ViewHolder(view) {
         val still: ImageView = view.findViewById(R.id.epStill)
+        val watchedOverlay: View = view.findViewById(R.id.epWatchedOverlay)
+        val playIcon: TextView = view.findViewById(R.id.epPlayIcon)
+        val progress: ProgressBar = view.findViewById(R.id.epProgress)
         val title: TextView = view.findViewById(R.id.epTitle)
         val status: TextView = view.findViewById(R.id.epStatus)
     }
@@ -170,8 +173,49 @@ class EpisodeAdapter(
         val app = KuroApp.instance
         app.imageLoader.load(ep.stillUrl, holder.still, reqWidth = 280, reqHeight = 158)
         holder.title.text = if (isMovie) "Película completa" else "Episodio ${ep.number}"
-        val savedMs = app.prefs.getProgressFor(slug, ep.number)
-        holder.status.text = if (savedMs > 10_000L) "Seguir" else ""
+
+        val state = app.prefs.getEpisodeProgress(slug, ep.number)
+        when {
+            state != null && state.watched -> {
+                holder.still.alpha = 0.45f
+                holder.watchedOverlay.visibility = View.VISIBLE
+                holder.playIcon.text = "✓"
+                holder.playIcon.setTextColor(Color.parseColor("#9E9BB5"))
+                holder.title.setTextColor(Color.parseColor("#8E8BA3"))
+                holder.status.text = "Visto"
+                holder.status.setTextColor(Color.parseColor("#8E8BA3"))
+                holder.progress.progress = 100
+                holder.progress.progressTintList = android.content.res.ColorStateList.valueOf(
+                    Color.parseColor("#5C5970")
+                )
+                holder.progress.visibility = View.VISIBLE
+            }
+            state != null && state.positionMs > 5_000L -> {
+                holder.still.alpha = 1f
+                holder.watchedOverlay.visibility = View.GONE
+                holder.playIcon.text = "▶"
+                holder.playIcon.setTextColor(Color.WHITE)
+                holder.title.setTextColor(Color.WHITE)
+                val pct = state.percent.coerceIn(1, 99)
+                holder.status.text = "$pct%"
+                holder.status.setTextColor(Color.parseColor("#C9BBFF"))
+                holder.progress.progress = pct
+                holder.progress.progressTintList = android.content.res.ColorStateList.valueOf(
+                    Color.parseColor("#8E6BFF")
+                )
+                holder.progress.visibility = View.VISIBLE
+            }
+            else -> {
+                holder.still.alpha = 1f
+                holder.watchedOverlay.visibility = View.GONE
+                holder.playIcon.text = "▶"
+                holder.playIcon.setTextColor(Color.WHITE)
+                holder.title.setTextColor(Color.WHITE)
+                holder.status.text = ""
+                holder.progress.visibility = View.GONE
+            }
+        }
+
         holder.itemView.applyTvFocusScale(app.prefs.lowRamMode)
         holder.itemView.setOnClickListener { onClick(ep) }
     }

@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -11,6 +12,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -35,6 +37,16 @@ import kotlinx.coroutines.launch
 @OptIn(UnstableApi::class)
 class PlayerActivity : AppCompatActivity() {
 
+    private data class ServerOption(val key: String, val name: String, val tag: String)
+
+    private val serverOptions = listOf(
+        ServerOption("voe", "Voe", "720p · H.264"),
+        ServerOption("yourupload", "YourUpload", "MP4 · H.264"),
+        ServerOption("upnshare", "UPNShare", "1080p · HLS"),
+        ServerOption("streamtape", "StreamTape", "MP4"),
+        ServerOption("mp4upload", "MP4Upload", "AV1 · MP4")
+    )
+
     private lateinit var app: KuroApp
     private lateinit var playerView: PlayerView
     private lateinit var loadingBox: LinearLayout
@@ -53,6 +65,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnNext: TextView
     private lateinit var btnLang: TextView
     private lateinit var btnServer: TextView
+    private lateinit var serverPickerPanel: LinearLayout
+    private lateinit var serverPickerList: LinearLayout
 
     private var player: ExoPlayer? = null
     private var resolveJob: Job? = null
@@ -72,6 +86,7 @@ class PlayerActivity : AppCompatActivity() {
     private var currentResolvedLang: String = ""
     private val failedServers = LinkedHashSet<String>()
     private var fallbackInProgress: Boolean = false
+    private var serverPickerVisible: Boolean = false
     private var osdVisible: Boolean = true
     private var userSeeking: Boolean = false
 
@@ -125,6 +140,8 @@ class PlayerActivity : AppCompatActivity() {
         btnNext = findViewById(R.id.btnPlayerNext)
         btnLang = findViewById(R.id.btnPlayerLang)
         btnServer = findViewById(R.id.btnPlayerServer)
+        serverPickerPanel = findViewById(R.id.serverPickerPanel)
+        serverPickerList = findViewById(R.id.serverPickerList)
     }
 
     private fun setupControls() {
@@ -137,16 +154,14 @@ class PlayerActivity : AppCompatActivity() {
         btnNext.setOnClickListener { playNextEpisode() }
 
         btnLang.setOnClickListener {
+            setServerPickerVisible(false)
             failedServers.clear()
             currentLangOverride = app.prefs.cycleIdioma()
             updateHeaderText()
             resolveAndPlay(keepPosition = true)
         }
         btnServer.setOnClickListener {
-            failedServers.clear()
-            currentServerOverride = app.prefs.cycleServidor()
-            updateHeaderText()
-            resolveAndPlay(keepPosition = true)
+            setServerPickerVisible(!serverPickerVisible)
         }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -174,7 +189,78 @@ class PlayerActivity : AppCompatActivity() {
         })
 
         playerView.setOnClickListener {
-            setOsdVisible(!osdVisible)
+            if (serverPickerVisible) {
+                setServerPickerVisible(false)
+            } else {
+                setOsdVisible(!osdVisible)
+            }
+        }
+    }
+
+    private fun renderServerPicker() {
+        serverPickerList.removeAllViews()
+        val inflater = LayoutInflater.from(this)
+        val activeKey = currentServerOverride ?: app.prefs.servidor
+        var viewToFocus: View? = null
+
+        for (opt in serverOptions) {
+            val row = inflater.inflate(R.layout.item_server_option, serverPickerList, false)
+            val nameView = row.findViewById<TextView>(R.id.srvName)
+            val tagView = row.findViewById<TextView>(R.id.srvTag)
+            val checkView = row.findViewById<TextView>(R.id.srvCheck)
+
+            val isActivePlaying = currentServerName.equals(opt.name, ignoreCase = true)
+            val isSelectedPref = activeKey == opt.key
+            val hasFailed = failedServers.contains(opt.name)
+
+            nameView.text = opt.name
+            nameView.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    when {
+                        isActivePlaying -> R.color.tv_ok
+                        hasFailed -> R.color.tv_muted
+                        else -> R.color.white
+                    }
+                )
+            )
+            tagView.text = if (hasFailed) "falló" else opt.tag
+            tagView.setTextColor(
+                ContextCompat.getColor(this, if (hasFailed) R.color.tv_error else R.color.tv_muted)
+            )
+            checkView.visibility = if (isActivePlaying || (currentServerName.isEmpty() && isSelectedPref)) {
+                View.VISIBLE
+            } else {
+                View.INVISIBLE
+            }
+
+            row.setOnClickListener {
+                app.prefs.servidor = opt.key
+                currentServerOverride = opt.key
+                failedServers.clear()
+                setServerPickerVisible(false)
+                updateHeaderText()
+                resolveAndPlay(keepPosition = true)
+            }
+
+            if (isActivePlaying || (viewToFocus == null && isSelectedPref)) {
+                viewToFocus = row
+            }
+            serverPickerList.addView(row)
+        }
+
+        (viewToFocus ?: serverPickerList.getChildAt(0))?.requestFocus()
+    }
+
+    private fun setServerPickerVisible(visible: Boolean) {
+        serverPickerVisible = visible
+        serverPickerPanel.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible) {
+            handler.removeCallbacks(hideOsdRunnable)
+            renderServerPicker()
+        } else {
+            btnServer.requestFocus()
+            scheduleOsdHide()
         }
     }
 
@@ -185,7 +271,7 @@ class PlayerActivity : AppCompatActivity() {
         val srvLabel = currentServerName.ifEmpty { app.prefs.serverShortName() }
         subtitleView.text = "$epLabel · $langShort · $srvLabel"
         btnLang.text = "Idioma: ${app.prefs.idiomaShort()}"
-        btnServer.text = "Srv: ${app.prefs.serverShortName()}"
+        btnServer.text = "Srv: $srvLabel ▾"
         codecBadge.text = if (srvLabel == "MP4Upload") "AV1/MP4" else "H.264 · HW"
     }
 
@@ -325,6 +411,7 @@ class PlayerActivity : AppCompatActivity() {
                         scheduleOsdHide()
                     }
                     Player.STATE_ENDED -> {
+                        app.prefs.markEpisodeWatched(slug, episodeNumber)
                         if (!isMovie) playNextEpisode()
                         else finish()
                     }
@@ -425,16 +512,22 @@ class PlayerActivity : AppCompatActivity() {
         osdVisible = visible
         osd.visibility = if (visible) View.VISIBLE else View.GONE
         if (visible) {
-            btnPlayPause.requestFocus()
+            if (!serverPickerVisible) {
+                btnPlayPause.requestFocus()
+            }
             scheduleOsdHide()
         } else {
+            if (serverPickerVisible) {
+                serverPickerVisible = false
+                serverPickerPanel.visibility = View.GONE
+            }
             handler.removeCallbacks(hideOsdRunnable)
         }
     }
 
     private fun scheduleOsdHide() {
         handler.removeCallbacks(hideOsdRunnable)
-        if (player?.isPlaying == true) {
+        if (player?.isPlaying == true && !serverPickerVisible) {
             handler.postDelayed(hideOsdRunnable, 4_500L)
         }
     }
@@ -482,6 +575,10 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
+            if (serverPickerVisible && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                setServerPickerVisible(false)
+                return true
+            }
             if (!osdVisible) {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_CENTER,

@@ -21,7 +21,16 @@
             android:contentDescription="@null"
             android:scaleType="centerCrop" />
 
+        <!-- Subtle grey veil when episode is finished/watched -->
+        <View
+            android:id="@+id/epWatchedOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#990B0B12"
+            android:visibility="gone" />
+
         <TextView
+            android:id="@+id/epPlayIcon"
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:layout_gravity="center"
@@ -30,6 +39,18 @@
             android:text="▶"
             android:textColor="@color/white"
             android:textSize="11sp" />
+
+        <!-- Thin playback progress bar -->
+        <ProgressBar
+            android:id="@+id/epProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_gravity="bottom"
+            android:max="100"
+            android:progressBackgroundTint="#66000000"
+            android:progressTint="@color/tv_accent_bright"
+            android:visibility="gone" />
     </FrameLayout>
 
     <LinearLayout
@@ -56,6 +77,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="@color/tv_highlight"
-            android:textSize="10sp" />
+            android:textSize="10sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

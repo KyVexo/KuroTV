@@ -101,6 +101,19 @@ class Prefs(context: Context) {
         }
     }
 
+    data class EpisodeWatchState(
+        val positionMs: Long,
+        val durationMs: Long,
+        val watched: Boolean
+    ) {
+        val percent: Int
+            get() = when {
+                watched -> 100
+                durationMs > 0L -> ((positionMs * 100L) / durationMs).toInt().coerceIn(0, 100)
+                else -> 0
+            }
+    }
+
     fun saveWatchProgress(entry: WatchProgress) {
         val current = getContinueWatching().filterNot { it.slug == entry.slug }.toMutableList()
         current.add(0, entry)
@@ -122,12 +135,82 @@ class Prefs(context: Context) {
             )
         }
         sp.edit().putString(KEY_CONTINUE, arr.toString()).apply()
+        saveEpisodeProgress(entry.slug, entry.episodeNumber, entry.positionMs, entry.durationMs)
+    }
+
+    fun saveEpisodeProgress(slug: String, episodeNumber: Int, positionMs: Long, durationMs: Long) {
+        if (positionMs <= 5_000L && durationMs <= 0L) return
+        val pct = if (durationMs > 0L) ((positionMs * 100L) / durationMs).toInt() else 0
+        val alreadyWatched = getEpisodeProgress(slug, episodeNumber)?.watched == true
+        val watched = alreadyWatched || pct >= WATCHED_THRESHOLD_PCT
+        val map = loadEpisodesJson()
+        val obj = JSONObject().apply {
+            put("pos", positionMs)
+            put("dur", durationMs)
+            put("w", watched)
+            put("t", System.currentTimeMillis())
+        }
+        map.put(episodeKey(slug, episodeNumber), obj)
+        trimEpisodesJson(map)
+        sp.edit().putString(KEY_EPISODES, map.toString()).apply()
+    }
+
+    fun markEpisodeWatched(slug: String, episodeNumber: Int) {
+        val map = loadEpisodesJson()
+        val prev = map.optJSONObject(episodeKey(slug, episodeNumber))
+        val dur = prev?.optLong("dur", 0L) ?: 0L
+        val obj = JSONObject().apply {
+            put("pos", dur)
+            put("dur", dur)
+            put("w", true)
+            put("t", System.currentTimeMillis())
+        }
+        map.put(episodeKey(slug, episodeNumber), obj)
+        trimEpisodesJson(map)
+        sp.edit().putString(KEY_EPISODES, map.toString()).apply()
+    }
+
+    fun getEpisodeProgress(slug: String, episodeNumber: Int): EpisodeWatchState? {
+        val obj = loadEpisodesJson().optJSONObject(episodeKey(slug, episodeNumber)) ?: return null
+        return EpisodeWatchState(
+            positionMs = obj.optLong("pos", 0L),
+            durationMs = obj.optLong("dur", 0L),
+            watched = obj.optBoolean("w", false)
+        )
     }
 
     fun getProgressFor(slug: String, episodeNumber: Int): Long {
+        val state = getEpisodeProgress(slug, episodeNumber)
+        if (state != null) {
+            return if (state.watched) 0L else state.positionMs
+        }
         return getContinueWatching()
             .firstOrNull { it.slug == slug && it.episodeNumber == episodeNumber }
             ?.positionMs ?: 0L
+    }
+
+    private fun episodeKey(slug: String, ep: Int): String = "$slug#$ep"
+
+    private fun loadEpisodesJson(): JSONObject {
+        val raw = sp.getString(KEY_EPISODES, null) ?: return JSONObject()
+        return try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+    }
+
+    private fun trimEpisodesJson(map: JSONObject) {
+        if (map.length() <= MAX_EPISODE_ENTRIES) return
+        val keys = ArrayList<Pair<String, Long>>(map.length())
+        val it = map.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            keys.add(k to (map.optJSONObject(k)?.optLong("t", 0L) ?: 0L))
+        }
+        keys.sortBy { it.second }
+        val toDrop = keys.size - MAX_EPISODE_ENTRIES
+        for (i in 0 until toDrop) map.remove(keys[i].first)
     }
 
     companion object {
@@ -136,5 +219,8 @@ class Prefs(context: Context) {
         private const val KEY_LOW_RAM = "low_ram"
         private const val KEY_CACHE_MB = "cache_mb"
         private const val KEY_CONTINUE = "continue_watching"
+        private const val KEY_EPISODES = "episode_progress"
+        private const val WATCHED_THRESHOLD_PCT = 90
+        private const val MAX_EPISODE_ENTRIES = 400
     }
 }
