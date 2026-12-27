@@ -12,7 +12,7 @@
         <!-- Slim Left Rail matching approved KuroTV mockup -->
         <LinearLayout
             android:id="@+id/leftRail"
-            android:layout_width="176dp"
+            android:layout_width="200dp"
             android:layout_height="match_parent"
             android:background="@color/tv_rail_bg"
             android:clipChildren="false"
@@ -34,8 +34,8 @@
                 android:paddingBottom="20dp">
 
                 <ImageView
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:contentDescription="@string/app_name"
                     android:src="@drawable/ic_kuro_logo" />
 
@@ -51,7 +51,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/app_name"
                         android:textColor="@color/white"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -59,7 +59,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/source_label"
                         android:textColor="@color/tv_muted"
-                        android:textSize="11sp" />
+                        android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -100,7 +100,7 @@
                     android:paddingBottom="2dp"
                     android:text="LAT/SUB"
                     android:textColor="@color/tv_highlight"
-                    android:textSize="10sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -114,7 +114,7 @@
                     android:maxLines="1"
                     android:text="Voe"
                     android:textColor="@color/tv_ok"
-                    android:textSize="10sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -128,7 +128,7 @@
                 android:paddingEnd="6dp"
                 android:text="15:30"
                 android:textColor="@color/tv_muted"
-                android:textSize="12sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <!-- Vertical divider -->
