@@ -1,4 +1,4 @@
-name: Build KuroTV APK
+name: Build KuroTV Release APK
 
 on:
   push:
@@ -27,21 +27,54 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Decode release keystore if secrets are configured
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/kurotv-release.jks"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "path=${RUNNER_TEMP}/kurotv-release.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Upload APK artifact
+      - name: Build Release APK
+        env:
+          KUROTV_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          KUROTV_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KUROTV_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KUROTV_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Select APK output
+        id: apk
+        run: |
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            echo "file=app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+            echo "label=signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "file=app/build/outputs/apk/release/app-release-unsigned.apk" >> "$GITHUB_OUTPUT"
+            echo "label=unsigned" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KuroTV-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: KuroTV-release-${{ steps.apk.outputs.label }}-apk
+          path: ${{ steps.apk.outputs.file }}
 
       - name: Publish GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk "KuroTV-${GITHUB_REF_NAME}-debug.apk"
-          gh release create "${GITHUB_REF_NAME}" "KuroTV-${GITHUB_REF_NAME}-debug.apk" \
-            --title "KuroTV ${GITHUB_REF_NAME} (Debug APK)" \
+          OUT="KuroTV-${GITHUB_REF_NAME}-release-${{ steps.apk.outputs.label }}.apk"
+          cp "${{ steps.apk.outputs.file }}" "$OUT"
+          gh release create "${GITHUB_REF_NAME}" "$OUT" \
+            --title "KuroTV ${GITHUB_REF_NAME} (Release - ${{ steps.apk.outputs.label }})" \
             --generate-notes

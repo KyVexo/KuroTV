@@ -321,7 +321,7 @@ class MainActivity : AppCompatActivity() {
         rowView.findViewById<TextView>(R.id.rowSubtitle).text = subtitle
         val rv = rowView.findViewById<RecyclerView>(R.id.rowRecycler)
         rv.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
-        rv.setHasFixedSize(true)
+        rv.setHasFixedSize(false)
         rv.adapter = PosterAdapter(items, progressMap, metaMap) { clicked ->
             showScreen(Screen.Detail(clicked))
         }
@@ -376,7 +376,7 @@ class MainActivity : AppCompatActivity() {
 
         val recycler = root.findViewById<RecyclerView>(R.id.genresRecycler)
         recycler.layoutManager = GridLayoutManager(this, 4)
-        recycler.setHasFixedSize(true)
+        recycler.setHasFixedSize(false)
         recycler.adapter = GenreAdapter(AnimeAv1Api.GENEROS) { genre ->
             showScreen(Screen.GenreBrowse(genre.slug, genre.name))
         }
