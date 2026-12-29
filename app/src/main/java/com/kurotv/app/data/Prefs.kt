@@ -356,6 +356,52 @@ class Prefs(context: Context) {
         sp.edit().remove(KEY_GENRE_COVERS).apply()
     }
 
+    var lastWorkingServer: String?
+        get() = sp.getString(KEY_LAST_SERVER, null)?.takeIf { it.isNotEmpty() }
+        set(value) = sp.edit().putString(KEY_LAST_SERVER, value ?: "").apply()
+
+    fun removeContinueWatching(slug: String) {
+        val current = getContinueWatching().filterNot { it.slug == slug }
+        val arr = JSONArray()
+        current.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("slug", p.slug)
+                    put("title", p.title)
+                    put("isMovie", p.isMovie)
+                    put("poster", p.poster)
+                    put("backdrop", p.backdrop ?: "")
+                    put("episodeNumber", p.episodeNumber)
+                    put("positionMs", p.positionMs)
+                    put("durationMs", p.durationMs)
+                    put("updatedAt", p.updatedAt)
+                }
+            )
+        }
+        sp.edit().putString(KEY_CONTINUE, arr.toString()).apply()
+    }
+
+    fun getSearchHistory(): List<String> {
+        val raw = sp.getString(KEY_SEARCH_HISTORY, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addSearchHistory(query: String) {
+        val clean = query.trim()
+        if (clean.length < 2) return
+        val list = getSearchHistory().filterNot { it.equals(clean, ignoreCase = true) }.toMutableList()
+        list.add(0, clean)
+        val arr = JSONArray()
+        list.take(5).forEach { arr.put(it) }
+        sp.edit().putString(KEY_SEARCH_HISTORY, arr.toString()).apply()
+    }
+
     companion object {
         private const val KEY_IDIOMA = "idioma"
         private const val KEY_SERVIDOR = "servidor"
@@ -365,6 +411,8 @@ class Prefs(context: Context) {
         private const val KEY_EPISODES = "episode_progress"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_GENRE_COVERS = "genre_covers"
+        private const val KEY_LAST_SERVER = "last_working_server"
+        private const val KEY_SEARCH_HISTORY = "search_history"
         private const val WATCHED_THRESHOLD_PCT = 90
         private const val MAX_EPISODE_ENTRIES = 400
         private const val MAX_FAVORITES = 100

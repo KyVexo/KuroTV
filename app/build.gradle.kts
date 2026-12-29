@@ -34,10 +34,10 @@ android {
 
     defaultConfig {
         applicationId = "com.kurotv.app"
-        minSdk = 24
+        minSdk = 21
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.1.1"
+        versionCode = 9
+        versionName = "1.2.0"
 
         vectorDrawables.useSupportLibrary = true
     }

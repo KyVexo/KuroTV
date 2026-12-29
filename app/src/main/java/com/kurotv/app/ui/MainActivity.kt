@@ -79,6 +79,8 @@ class MainActivity : AppCompatActivity() {
     private var currentScreen: Screen = Screen.Home
     private var cachedHomeRows: List<RowSection>? = null
     private val gridCache = HashMap<String, GridCacheEntry>()
+    private val gridSortMap = HashMap<String, String>()
+    private val gridFocusPosMap = HashMap<String, Int>()
     private var currentEpisodesAdapter: EpisodeAdapter? = null
     private var detailRefreshCallback: (() -> Unit)? = null
     private var activeLoadJob: Job? = null
@@ -237,10 +239,10 @@ class MainActivity : AppCompatActivity() {
             is Screen.Home -> showHome(forceRefresh = false)
             is Screen.Favorites -> showFavorites()
             is Screen.Search -> showSearch()
-            is Screen.Movies -> showGrid("Películas", cacheKey = "movies") { page -> app.api.loadMoviesPaged(page) }
-            is Screen.Series -> showGrid("Series", cacheKey = "series") { page -> app.api.loadSeriesPaged(page) }
+            is Screen.Movies -> showGrid("Películas", cacheKey = "movies") { page, sort -> app.api.loadMoviesPaged(page, sort) }
+            is Screen.Series -> showGrid("Series", cacheKey = "series") { page, sort -> app.api.loadSeriesPaged(page, sort) }
             is Screen.Genres -> showGenres()
-            is Screen.GenreBrowse -> showGrid(screen.name, cacheKey = "genre:${screen.slug}") { page -> app.api.loadGenrePaged(screen.slug, page) }
+            is Screen.GenreBrowse -> showGrid(screen.name, cacheKey = "genre:${screen.slug}") { page, sort -> app.api.loadGenrePaged(screen.slug, page, sort) }
             is Screen.Detail -> showDetail(screen.item)
             is Screen.Settings -> showSettings()
         }
@@ -413,7 +415,7 @@ class MainActivity : AppCompatActivity() {
     private fun showGrid(
         title: String,
         cacheKey: String,
-        loadPage: suspend (Int) -> AnimeAv1Api.PagedCatalog
+        loadPage: suspend (Int, String) -> AnimeAv1Api.PagedCatalog
     ) {
         val root = LayoutInflater.from(this).inflate(R.layout.view_grid, stageContainer, false)
         stageContainer.removeAllViews()
@@ -421,16 +423,27 @@ class MainActivity : AppCompatActivity() {
 
         root.findViewById<TextView>(R.id.gridTitle).text = title
         val countText = root.findViewById<TextView>(R.id.gridCount)
+        val filterScroll = root.findViewById<HorizontalScrollView>(R.id.gridFilterScroll)
+        val filterContainer = root.findViewById<LinearLayout>(R.id.gridFilterContainer)
         val statusText = root.findViewById<TextView>(R.id.gridStatus)
         val recycler = root.findViewById<RecyclerView>(R.id.gridRecycler)
         val btnLoadMore = root.findViewById<TextView>(R.id.btnGridLoadMore)
         recycler.layoutManager = GridLayoutManager(this, 5)
         recycler.setHasFixedSize(false)
 
+        val sortOptions = listOf(
+            "recent" to "Recientes",
+            "popular" to "Populares",
+            "score" to "Mejor puntuados",
+            "emision" to "En emisión"
+        )
+        var currentSort = gridSortMap[cacheKey] ?: "recent"
+        fun effectiveKey() = "$cacheKey|$currentSort"
+
         var adapter: PosterAdapter? = null
         var loadingMore = false
 
-        fun updateUi(entry: GridCacheEntry, focusFirst: Boolean) {
+        fun updateUi(entry: GridCacheEntry, restoreFocus: Boolean) {
             if (entry.items.isEmpty()) {
                 statusText.visibility = View.VISIBLE
                 statusText.text = getString(R.string.no_results)
@@ -439,31 +452,98 @@ class MainActivity : AppCompatActivity() {
             } else {
                 statusText.visibility = View.GONE
                 countText.text = "${entry.items.size} títulos"
-                if (adapter == null) {
-                    adapter = PosterAdapter(entry.items, fillWidth = true) { clicked ->
-                        showScreen(Screen.Detail(clicked))
-                    }
-                    recycler.adapter = adapter
-                } else {
-                    adapter?.notifyDataSetChanged()
+                adapter = PosterAdapter(entry.items, fillWidth = true) { clicked ->
+                    val idx = entry.items.indexOfFirst { it.id == clicked.id }
+                    if (idx >= 0) gridFocusPosMap[effectiveKey()] = idx
+                    showScreen(Screen.Detail(clicked))
                 }
+                recycler.adapter = adapter
                 btnLoadMore.visibility = if (entry.hasMore) View.VISIBLE else View.GONE
                 btnLoadMore.text = "Cargar más"
-                if (focusFirst) {
-                    recycler.post { recycler.getChildAt(0)?.requestFocus() }
+                if (restoreFocus) {
+                    val savedPos = (gridFocusPosMap[effectiveKey()] ?: 0).coerceIn(0, entry.items.lastIndex)
+                    recycler.scrollToPosition(savedPos)
+                    recycler.post {
+                        val vh = recycler.findViewHolderForAdapterPosition(savedPos)
+                        (vh?.itemView ?: recycler.getChildAt(0))?.requestFocus()
+                    }
                 }
             }
         }
 
+        fun loadInitialForSort(restoreFocus: Boolean) {
+            val key = effectiveKey()
+            val cached = gridCache[key]
+            if (cached != null) {
+                updateUi(cached, restoreFocus = restoreFocus)
+                return
+            }
+            activeLoadJob?.cancel()
+            recycler.adapter = null
+            btnLoadMore.visibility = View.GONE
+            statusText.visibility = View.VISIBLE
+            statusText.text = getString(R.string.loading)
+
+            activeLoadJob = lifecycleScope.launch {
+                try {
+                    val res = loadPage(1, currentSort)
+                    val entry = GridCacheEntry(res.items.toMutableList(), page = 1, hasMore = res.hasMore)
+                    if (entry.items.isNotEmpty()) gridCache[key] = entry
+                    updateUi(entry, restoreFocus = restoreFocus)
+                } catch (e: Exception) {
+                    statusText.text = "Error: ${e.message ?: "no disponible"}"
+                }
+            }
+        }
+
+        // Build filter chips
+        filterScroll.visibility = View.VISIBLE
+        filterContainer.removeAllViews()
+        val chips = ArrayList<TextView>(sortOptions.size)
+        fun styleChips() {
+            chips.forEachIndexed { idx, chip ->
+                val active = sortOptions[idx].first == currentSort
+                chip.setBackgroundResource(if (active) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary)
+                chip.setTextColor(
+                    ContextCompat.getColor(this@MainActivity, if (active) R.color.white else R.color.tv_highlight)
+                )
+            }
+        }
+        sortOptions.forEach { (sortKey, label) ->
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 12f
+                isFocusable = true
+                isClickable = true
+                setPadding(24, 10, 24, 10)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = 10 }
+                setOnClickListener {
+                    if (currentSort != sortKey) {
+                        currentSort = sortKey
+                        gridSortMap[cacheKey] = sortKey
+                        styleChips()
+                        loadInitialForSort(restoreFocus = false)
+                    }
+                }
+            }
+            chips.add(chip)
+            filterContainer.addView(chip)
+        }
+        styleChips()
+
         btnLoadMore.setOnClickListener {
-            val entry = gridCache[cacheKey] ?: return@setOnClickListener
+            val key = effectiveKey()
+            val entry = gridCache[key] ?: return@setOnClickListener
             if (loadingMore || !entry.hasMore) return@setOnClickListener
             loadingMore = true
             btnLoadMore.text = "Cargando…"
             val nextPage = entry.page + 1
             activeLoadJob = lifecycleScope.launch {
                 try {
-                    val res = loadPage(nextPage)
+                    val res = loadPage(nextPage, currentSort)
                     val existingIds = entry.items.mapTo(HashSet()) { it.id }
                     val added = res.items.filter { it.id !in existingIds }
                     val prevSize = entry.items.size
@@ -488,25 +568,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val cached = gridCache[cacheKey]
-        if (cached != null) {
-            updateUi(cached, focusFirst = true)
-            return
-        }
-
-        statusText.visibility = View.VISIBLE
-        statusText.text = getString(R.string.loading)
-
-        activeLoadJob = lifecycleScope.launch {
-            try {
-                val res = loadPage(1)
-                val entry = GridCacheEntry(res.items.toMutableList(), page = 1, hasMore = res.hasMore)
-                if (entry.items.isNotEmpty()) gridCache[cacheKey] = entry
-                updateUi(entry, focusFirst = true)
-            } catch (e: Exception) {
-                statusText.text = "Error: ${e.message ?: "no disponible"}"
-            }
-        }
+        loadInitialForSort(restoreFocus = true)
     }
 
     // ------------------------------------------------------------------
@@ -556,12 +618,16 @@ class MainActivity : AppCompatActivity() {
         val queryView = root.findViewById<TextView>(R.id.searchQueryText)
         val btnGo = root.findViewById<TextView>(R.id.btnSearchGo)
         val btnClear = root.findViewById<TextView>(R.id.btnSearchClear)
+        val historyScroll = root.findViewById<HorizontalScrollView>(R.id.searchHistoryScroll)
+        val historyContainer = root.findViewById<LinearLayout>(R.id.searchHistoryContainer)
         val kbRecycler = root.findViewById<RecyclerView>(R.id.keyboardRecycler)
         val resultsRecycler = root.findViewById<RecyclerView>(R.id.searchResultsRecycler)
         val statusText = root.findViewById<TextView>(R.id.searchStatus)
 
         val queryBuilder = StringBuilder()
         resultsRecycler.layoutManager = GridLayoutManager(this, 3)
+
+        lateinit var renderHistory: () -> Unit
 
         fun executeSearch() {
             val q = queryBuilder.toString().trim()
@@ -570,6 +636,8 @@ class MainActivity : AppCompatActivity() {
                 statusText.visibility = View.VISIBLE
                 return
             }
+            app.prefs.addSearchHistory(q)
+            renderHistory()
             activeLoadJob?.cancel()
             statusText.visibility = View.VISIBLE
             statusText.text = "Buscando «$q»…"
@@ -590,6 +658,39 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        renderHistory = {
+            val history = app.prefs.getSearchHistory()
+            if (history.isEmpty()) {
+                historyScroll.visibility = View.GONE
+            } else {
+                historyScroll.visibility = View.VISIBLE
+                historyContainer.removeAllViews()
+                for (term in history) {
+                    val chip = TextView(this).apply {
+                        text = "↺ $term"
+                        textSize = 12f
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.tv_highlight))
+                        setBackgroundResource(R.drawable.bg_btn_secondary)
+                        isFocusable = true
+                        isClickable = true
+                        setPadding(22, 8, 22, 8)
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { marginEnd = 8 }
+                        setOnClickListener {
+                            queryBuilder.clear()
+                            queryBuilder.append(term)
+                            queryView.text = term
+                            executeSearch()
+                        }
+                    }
+                    historyContainer.addView(chip)
+                }
+            }
+        }
+        renderHistory()
 
         val keys = listOf(
             "A", "B", "C", "D", "E", "F", "G",

@@ -63,10 +63,15 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnSeekBack: TextView
     private lateinit var btnSeekFwd: TextView
     private lateinit var btnNext: TextView
+    private lateinit var btnSpeed: TextView
     private lateinit var btnLang: TextView
     private lateinit var btnServer: TextView
     private lateinit var serverPickerPanel: LinearLayout
     private lateinit var serverPickerList: LinearLayout
+    private lateinit var nextCountdownPanel: LinearLayout
+    private lateinit var nextCountdownText: TextView
+    private lateinit var btnCountdownCancel: TextView
+    private lateinit var btnCountdownNow: TextView
 
     private var player: ExoPlayer? = null
     private var resolveJob: Job? = null
@@ -87,6 +92,9 @@ class PlayerActivity : AppCompatActivity() {
     private val failedServers = LinkedHashSet<String>()
     private var fallbackInProgress: Boolean = false
     private var serverPickerVisible: Boolean = false
+    private var countdownVisible: Boolean = false
+    private var countdownSeconds: Int = 0
+    private var playbackSpeed: Float = 1.0f
     private var osdVisible: Boolean = true
     private var userSeeking: Boolean = false
 
@@ -139,10 +147,15 @@ class PlayerActivity : AppCompatActivity() {
         btnSeekFwd = findViewById(R.id.btnPlayerSeekFwd)
         val btnSkipIntro = findViewById<TextView>(R.id.btnPlayerSkipIntro)
         btnNext = findViewById(R.id.btnPlayerNext)
+        btnSpeed = findViewById(R.id.btnPlayerSpeed)
         btnLang = findViewById(R.id.btnPlayerLang)
         btnServer = findViewById(R.id.btnPlayerServer)
         serverPickerPanel = findViewById(R.id.serverPickerPanel)
         serverPickerList = findViewById(R.id.serverPickerList)
+        nextCountdownPanel = findViewById(R.id.nextCountdownPanel)
+        nextCountdownText = findViewById(R.id.nextCountdownText)
+        btnCountdownCancel = findViewById(R.id.btnCountdownCancel)
+        btnCountdownNow = findViewById(R.id.btnCountdownNow)
         btnSkipIntro.setOnClickListener { seekBy(85_000L); scheduleOsdHide() }
     }
 
@@ -154,6 +167,25 @@ class PlayerActivity : AppCompatActivity() {
         btnSeekFwd.setOnClickListener { seekBy(10_000L); scheduleOsdHide() }
         btnNext.visibility = if (isMovie) View.GONE else View.VISIBLE
         btnNext.setOnClickListener { playNextEpisode() }
+
+        btnSpeed.setOnClickListener {
+            playbackSpeed = when (playbackSpeed) {
+                1.0f -> 1.25f
+                1.25f -> 1.5f
+                else -> 1.0f
+            }
+            player?.setPlaybackSpeed(playbackSpeed)
+            btnSpeed.text = "${playbackSpeed}×"
+            scheduleOsdHide()
+        }
+
+        btnCountdownCancel.setOnClickListener {
+            cancelCountdown()
+        }
+        btnCountdownNow.setOnClickListener {
+            cancelCountdown()
+            playNextEpisode()
+        }
 
         btnLang.setOnClickListener {
             setServerPickerVisible(false)
@@ -410,12 +442,20 @@ class PlayerActivity : AppCompatActivity() {
                     }
                     Player.STATE_READY -> {
                         loadingBox.visibility = View.GONE
+                        if (currentServerName.isNotEmpty()) {
+                            app.prefs.lastWorkingServer = currentServerName
+                        }
                         scheduleOsdHide()
                     }
                     Player.STATE_ENDED -> {
                         app.prefs.markEpisodeWatched(slug, episodeNumber)
-                        if (!isMovie) playNextEpisode()
-                        else finish()
+                        val nextEp = findNextEpisodeNumber()
+                        if (isMovie || nextEp == null) {
+                            app.prefs.removeContinueWatching(slug)
+                            finish()
+                        } else {
+                            startNextCountdown(nextEp)
+                        }
                     }
                     else -> Unit
                 }
@@ -475,6 +515,7 @@ class PlayerActivity : AppCompatActivity() {
         player = exo
         playerView.player = exo
         exo.setMediaSource(mediaSource)
+        exo.setPlaybackSpeed(playbackSpeed)
         if (startPositionMs > 10_000L) exo.seekTo(startPositionMs)
         exo.playWhenReady = true
         exo.prepare()
@@ -496,13 +537,53 @@ class PlayerActivity : AppCompatActivity() {
         updateProgressUi()
     }
 
-    private fun playNextEpisode() {
-        val next = if (episodeNumbers.isNotEmpty()) {
+    private fun findNextEpisodeNumber(): Int? {
+        if (isMovie) return null
+        return if (episodeNumbers.isNotEmpty()) {
             val idx = episodeNumbers.indexOf(episodeNumber)
-            if (idx >= 0 && idx + 1 < episodeNumbers.size) episodeNumbers[idx + 1] else episodeNumber + 1
+            if (idx >= 0 && idx + 1 < episodeNumbers.size) episodeNumbers[idx + 1] else null
         } else {
             episodeNumber + 1
         }
+    }
+
+    private val countdownTicker = object : Runnable {
+        override fun run() {
+            if (!countdownVisible) return
+            if (countdownSeconds <= 0) {
+                cancelCountdown()
+                playNextEpisode()
+            } else {
+                val nextEp = findNextEpisodeNumber() ?: (episodeNumber + 1)
+                nextCountdownText.text = "Siguiente Ep. $nextEp en ${countdownSeconds} s…"
+                countdownSeconds--
+                handler.postDelayed(this, 1_000L)
+            }
+        }
+    }
+
+    private fun startNextCountdown(nextEp: Int) {
+        countdownVisible = true
+        countdownSeconds = 5
+        setServerPickerVisible(false)
+        setOsdVisible(true)
+        nextCountdownPanel.visibility = View.VISIBLE
+        nextCountdownText.text = "Siguiente Ep. $nextEp en 5 s…"
+        btnCountdownNow.requestFocus()
+        handler.removeCallbacks(countdownTicker)
+        handler.postDelayed(countdownTicker, 1_000L)
+    }
+
+    private fun cancelCountdown() {
+        countdownVisible = false
+        handler.removeCallbacks(countdownTicker)
+        nextCountdownPanel.visibility = View.GONE
+        scheduleOsdHide()
+    }
+
+    private fun playNextEpisode() {
+        cancelCountdown()
+        val next = findNextEpisodeNumber() ?: (episodeNumber + 1)
         saveProgressSnapshot()
         failedServers.clear()
         episodeNumber = next
@@ -514,7 +595,7 @@ class PlayerActivity : AppCompatActivity() {
         osdVisible = visible
         osd.visibility = if (visible) View.VISIBLE else View.GONE
         if (visible) {
-            if (!serverPickerVisible) {
+            if (!serverPickerVisible && !countdownVisible) {
                 btnPlayPause.requestFocus()
             }
             scheduleOsdHide()
@@ -529,7 +610,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun scheduleOsdHide() {
         handler.removeCallbacks(hideOsdRunnable)
-        if (player?.isPlaying == true && !serverPickerVisible) {
+        if (player?.isPlaying == true && !serverPickerVisible && !countdownVisible) {
             handler.postDelayed(hideOsdRunnable, 4_500L)
         }
     }

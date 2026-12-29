@@ -230,21 +230,34 @@ class AnimeAv1Api(private val prefs: Prefs) {
         val totalPages: Int
     )
 
-    suspend fun loadMoviesPaged(page: Int = 1): PagedCatalog = withContext(Dispatchers.IO) {
-        val p = paramsFor("peli") ?: throw AnimeAv1Exception("unavailable", "Filtro de películas no disponible")
-        val res = loadCatalog(p, page)
+    suspend fun loadMoviesPaged(page: Int = 1, sort: String = "recent"): PagedCatalog = withContext(Dispatchers.IO) {
+        val base = (paramsFor("peli") ?: throw AnimeAv1Exception("unavailable", "Filtro de películas no disponible")).toMutableMap()
+        applySortParam(base, sort)
+        val res = loadCatalog(base, page)
         PagedCatalog(dedupe(res.items), page < res.totalPages, res.totalPages)
     }
 
-    suspend fun loadSeriesPaged(page: Int = 1): PagedCatalog = withContext(Dispatchers.IO) {
-        val res = loadCatalog(emptyMap(), page)
+    suspend fun loadSeriesPaged(page: Int = 1, sort: String = "recent"): PagedCatalog = withContext(Dispatchers.IO) {
+        val params = LinkedHashMap<String, String>()
+        applySortParam(params, sort)
+        val res = loadCatalog(params, page)
         val items = dedupe(res.raw.filter { !isMovie(it) }.mapNotNull(::toItem))
         PagedCatalog(items, page < res.totalPages, res.totalPages)
     }
 
-    suspend fun loadGenrePaged(slug: String, page: Int = 1): PagedCatalog = withContext(Dispatchers.IO) {
-        val res = loadCatalog(mapOf("genre" to slug), page)
+    suspend fun loadGenrePaged(slug: String, page: Int = 1, sort: String = "recent"): PagedCatalog = withContext(Dispatchers.IO) {
+        val params = linkedMapOf("genre" to slug)
+        applySortParam(params, sort)
+        val res = loadCatalog(params, page)
         PagedCatalog(dedupe(res.items), page < res.totalPages, res.totalPages)
+    }
+
+    private fun applySortParam(params: MutableMap<String, String>, sort: String) {
+        when (sort) {
+            "popular" -> params["order"] = "popular"
+            "score" -> params["order"] = "score"
+            "emision" -> params["status"] = "emision"
+        }
     }
 
     suspend fun loadMovies(page: Int = 1): List<AnimeItem> = loadMoviesPaged(page).items
@@ -359,7 +372,13 @@ class AnimeAv1Api(private val prefs: Prefs) {
     private fun serverOrder(overrideServer: String? = null): List<String> {
         val pickedKey = overrideServer ?: prefs.servidor
         val first = SERVER_KEYS[pickedKey]
-        return if (first != null) listOf(first) + DEFAULT_ORDER.filter { it != first } else DEFAULT_ORDER
+        val last = prefs.lastWorkingServer
+        val base = if (first != null) listOf(first) + DEFAULT_ORDER.filter { it != first } else DEFAULT_ORDER
+        return if (overrideServer == null && last != null && last in base && last != base.firstOrNull()) {
+            listOf(last) + base.filter { it != last }
+        } else {
+            base
+        }
     }
 
     @Suppress("UNCHECKED_CAST")
